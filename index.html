@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gene's Inner Circle</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+
+<!--
+=======================================================================
+  GENE'S INNER CIRCLE — SETUP GUIDE
+=======================================================================
+
+STEP 1 — Create a free Supabase project
+  → Go to https://supabase.com and sign up (free)
+  → Create a new project (any name, any region)
+  → Wait ~2 min for it to provision
+
+STEP 2 — Run this SQL in the Supabase SQL Editor
+  (Dashboard → SQL Editor → New Query → paste → Run)
+
+  create table members (
+    id uuid default gen_random_uuid() primary key,
+    name text not null,
+    email text unique not null,
+    pin text not null,
+    role text default 'member',
+    bio text,
+    company text,
+    job_title text,
+    linkedin text,
+    joined_date date default current_date,
+    created_at timestamptz default now()
+  );
+
+  create table events (
+    id uuid default gen_random_uuid() primary key,
+    title text not null,
+    date date,
+    type text default 'other',
+    location text,
+    description text,
+    status text default 'upcoming',
+    created_at timestamptz default now()
+  );
+
+  create table checkins (
+    id uuid default gen_random_uuid() primary key,
+    date date,
+    type text default 'virtual',
+    summary text not null,
+    action_items text,
+    created_at timestamptz default now()
+  );
+
+  create table requests (
+    id uuid default gen_random_uuid() primary key,
+    type text not null,
+    message text,
+    member_id uuid,
+    member_name text,
+    status text default 'pending',
+    created_at timestamptz default now()
+  );
+
+  alter table members enable row level security;
+  alter table events enable row level security;
+  alter table checkins enable row level security;
+  alter table requests enable row level security;
+
+  create policy "read_members" on members for select using (true);
+  create policy "write_members" on members for all using (true) with check (true);
+  create policy "read_events" on events for select using (true);
+  create policy "write_events" on events for all using (true) with check (true);
+  create policy "read_checkins" on checkins for select using (true);
+  create policy "write_checkins" on checkins for all using (true) with check (true);
+  create policy "read_requests" on requests for select using (true);
+  create policy "write_requests" on requests for all using (true) with check (true);
+
+STEP 3 — Paste your credentials below
+  → Dashboard → Project Settings → API
+  → Copy "Project URL" and "anon public" key
+
+STEP 4 — Add yourself as the first admin
+  → SQL Editor → run:
+  insert into members (name, email, pin, role) values
+    ('Gianni Ross', 'your@email.com', 'yourpin', 'admin'),
+    ('Jefferson Williams', 'jefferson@email.com', 'jeffpin', 'admin');
+
+=======================================================================
+-->
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0d0f14; --surface: #13161d; --surface2: #1a1e27; --surface3: #1f2330;
+  --border: #252a36; --border2: #2e3447;
+  --gold: #c9a84c; --gold-dim: #8a6f30; --gold-glow: rgba(201,168,76,0.08);
+  --text: #e8e4dc; --text2: #b8b4ac; --muted: #6b7280;
+  --accent: #4a7fa5; --green: #4a8c6f; --red: #8c4a4a;
+  --new: #7c6fa0;
+}
+html,body { background:var(--bg); min-height:100vh; }
+.app { min-height:100vh; background:var(--bg); color:var(--text); font-family:'DM Mono',monospace; font-size:13px; }
+
+/* LAYOUT */
+.header { border-bottom:1px solid var(--border); padding:22px 40px; display:flex; align-items:center; justify-content:space-between; background:linear-gradient(180deg,#0a0c10 0%,var(--bg) 100%); position:sticky; top:0; z-index:50; }
+.logo { font-family:'Cormorant Garamond',serif; font-size:22px; font-weight:300; letter-spacing:.04em; }
+.logo span { color:var(--gold); font-style:italic; }
+.header-right { display:flex; align-items:center; gap:16px; }
+.user-chip { display:flex; align-items:center; gap:8px; padding:6px 12px; background:var(--surface); border:1px solid var(--border); border-radius:20px; font-size:11px; color:var(--text2); }
+.nav { display:flex; border-bottom:1px solid var(--border); padding:0 40px; background:var(--surface); overflow-x:auto; position:sticky; top:65px; z-index:49; }
+.nav-tab { padding:13px 20px; font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; transition:all .2s; background:none; border-top:none; border-left:none; border-right:none; font-family:'DM Mono',monospace; white-space:nowrap; }
+.nav-tab:hover { color:var(--text2); }
+.nav-tab.active { color:var(--gold); border-bottom-color:var(--gold); }
+.nav-tab .req-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--gold); margin-left:6px; vertical-align:middle; }
+.main { padding:36px 40px; max-width:1280px; }
+@media(max-width:768px){ .main{padding:20px 16px;} .header{padding:16px;} .nav{padding:0 8px;} }
+
+/* CARDS & GRID */
+.grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }
+@media(max-width:900px){ .grid-3{grid-template-columns:1fr 1fr;} }
+@media(max-width:600px){ .grid-2,.grid-3{grid-template-columns:1fr;} }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:24px; }
+.card-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--border); }
+.card-title { font-family:'Cormorant Garamond',serif; font-size:17px; font-weight:400; letter-spacing:.04em; }
+.section-title { font-family:'Cormorant Garamond',serif; font-size:22px; font-weight:300; letter-spacing:.04em; margin-bottom:6px; }
+.section-sub { font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; margin-bottom:24px; }
+
+/* BADGES */
+.badge { font-size:10px; padding:3px 8px; border-radius:2px; letter-spacing:.08em; text-transform:uppercase; display:inline-block; white-space:nowrap; }
+.badge-gold { background:rgba(201,168,76,.12); color:var(--gold); border:1px solid rgba(201,168,76,.25); }
+.badge-blue { background:rgba(74,127,165,.12); color:var(--accent); border:1px solid rgba(74,127,165,.25); }
+.badge-green { background:rgba(74,140,111,.12); color:var(--green); border:1px solid rgba(74,140,111,.25); }
+.badge-purple { background:rgba(124,111,160,.15); color:#a89ccf; border:1px solid rgba(124,111,160,.3); }
+.badge-muted { background:rgba(107,114,128,.1); color:var(--muted); border:1px solid rgba(107,114,128,.2); }
+.badge-red { background:rgba(140,74,74,.12); color:#c07070; border:1px solid rgba(140,74,74,.25); }
+
+/* STATS */
+.stat-row { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:28px; }
+@media(max-width:700px){ .stat-row{grid-template-columns:repeat(2,1fr);} }
+.stat { background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:20px 22px; }
+.stat-label { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+.stat-val { font-family:'Cormorant Garamond',serif; font-size:38px; font-weight:300; color:var(--gold); line-height:1; }
+.stat-sub { font-size:11px; color:var(--muted); margin-top:4px; }
+
+/* MEMBER CARDS */
+.member-card { background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:20px; transition:border-color .2s, transform .15s; cursor:pointer; position:relative; }
+.member-card:hover { border-color:var(--border2); transform:translateY(-1px); }
+.member-card.new-member { border-color:rgba(124,111,160,.3); }
+.member-card .new-ribbon { position:absolute; top:12px; right:12px; }
+.avatar { border-radius:50%; background:linear-gradient(135deg,var(--gold-dim),var(--gold)); display:flex; align-items:center; justify-content:center; font-family:'Cormorant Garamond',serif; font-weight:500; color:#0d0f14; flex-shrink:0; }
+.avatar-lg { width:52px; height:52px; font-size:18px; }
+.avatar-md { width:40px; height:40px; font-size:15px; }
+.avatar-sm { width:32px; height:32px; font-size:12px; }
+.member-name { font-size:14px; color:var(--text); font-weight:400; }
+.member-role { font-size:11px; color:var(--muted); margin-top:2px; }
+.member-bio { font-size:12px; color:var(--text2); line-height:1.6; margin-top:10px; }
+.contact-link { font-size:11px; color:var(--accent); text-decoration:none; display:block; margin-top:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.contact-link:hover { color:var(--text); }
+
+/* EVENTS */
+.event-row { padding:14px 0; border-bottom:1px solid rgba(37,42,54,.6); display:flex; gap:14px; align-items:flex-start; }
+.event-row:last-child { border-bottom:none; }
+.event-date-box { background:var(--surface2); border:1px solid var(--border); border-radius:4px; padding:6px 10px; text-align:center; min-width:48px; flex-shrink:0; }
+.event-month { font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--gold); }
+.event-day { font-family:'Cormorant Garamond',serif; font-size:24px; font-weight:300; color:var(--text); line-height:1; }
+.event-info { flex:1; }
+.event-title { font-size:13px; color:var(--text); margin-bottom:3px; }
+.event-meta { font-size:11px; color:var(--muted); }
+
+/* CHECKIN */
+.checkin-item { padding:16px; border:1px solid var(--border); border-radius:4px; margin-bottom:10px; background:var(--surface2); }
+
+/* TIMELINE */
+.tl-item { display:flex; gap:14px; padding:10px 0; }
+.tl-dot { width:8px; height:8px; border-radius:50%; background:var(--gold); margin-top:5px; flex-shrink:0; }
+
+/* BUTTONS */
+.btn { padding:8px 18px; border-radius:3px; font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase; cursor:pointer; transition:all .15s; border:none; display:inline-flex; align-items:center; gap:6px; }
+.btn-gold { background:var(--gold); color:#0d0f14; font-weight:500; }
+.btn-gold:hover { background:#dbb85a; }
+.btn-outline { background:transparent; color:var(--muted); border:1px solid var(--border); }
+.btn-outline:hover { color:var(--text); border-color:var(--muted); }
+.btn-ghost { background:transparent; color:var(--muted); border:none; padding:4px 8px; font-size:10px; }
+.btn-ghost:hover { color:var(--text); }
+.btn-sm { padding:5px 10px; font-size:10px; }
+.btn-danger { background:rgba(140,74,74,.15); color:#c07070; border:1px solid rgba(140,74,74,.25); }
+.btn-danger:hover { background:rgba(140,74,74,.25); }
+.btn:disabled { opacity:.4; cursor:not-allowed; }
+
+/* FORMS */
+.input,.textarea,.select { width:100%; background:var(--bg); border:1px solid var(--border); border-radius:3px; padding:9px 12px; color:var(--text); font-family:'DM Mono',monospace; font-size:12px; outline:none; transition:border-color .15s; }
+.input:focus,.textarea:focus,.select:focus { border-color:var(--gold-dim); }
+.textarea { resize:vertical; min-height:80px; }
+.select option { background:var(--surface); }
+.form-row { margin-bottom:14px; }
+.form-label { display:block; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; }
+.form-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+@media(max-width:480px){ .form-grid-2{grid-template-columns:1fr;} }
+.form-hint { font-size:10px; color:var(--muted); margin-top:4px; }
+
+/* MODAL */
+.modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; z-index:200; backdrop-filter:blur(3px); padding:20px; }
+.modal { background:var(--surface); border:1px solid var(--border2); border-radius:6px; padding:32px; width:540px; max-height:88vh; overflow-y:auto; max-width:100%; }
+.modal-title { font-family:'Cormorant Garamond',serif; font-size:22px; font-weight:400; margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid var(--border); }
+.modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:24px; padding-top:16px; border-top:1px solid var(--border); }
+
+/* REQUEST CARD */
+.req-card { padding:14px; border:1px solid var(--border); border-radius:4px; margin-bottom:10px; background:var(--surface2); display:flex; gap:12px; align-items:flex-start; }
+
+/* SPOTLIGHT CARD (new members) */
+.spotlight-card { background:linear-gradient(135deg,var(--surface) 0%,rgba(124,111,160,.08) 100%); border:1px solid rgba(124,111,160,.25); border-radius:8px; padding:24px; transition:transform .15s; }
+.spotlight-card:hover { transform:translateY(-2px); }
+
+/* LOGIN */
+.login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); padding:20px; }
+.login-box { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:40px; width:400px; max-width:100%; }
+.login-title { font-family:'Cormorant Garamond',serif; font-size:30px; font-weight:300; letter-spacing:.04em; text-align:center; margin-bottom:6px; }
+.login-sub { font-size:11px; color:var(--muted); letter-spacing:.1em; text-transform:uppercase; text-align:center; margin-bottom:32px; }
+.login-error { background:rgba(140,74,74,.1); border:1px solid rgba(140,74,74,.3); border-radius:3px; padding:10px 14px; font-size:12px; color:#c07070; margin-bottom:16px; }
+
+/* SETUP SCREEN */
+.setup-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); padding:20px; }
+.setup-box { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:40px; width:600px; max-width:100%; }
+.setup-pre { background:var(--bg); border:1px solid var(--border); border-radius:4px; padding:16px; font-size:11px; color:var(--text2); overflow-x:auto; white-space:pre; margin:12px 0; line-height:1.7; }
+
+/* MISC */
+.empty-state { text-align:center; padding:40px; color:var(--muted); font-size:12px; letter-spacing:.06em; }
+.divider { border:none; border-top:1px solid var(--border); margin:24px 0; }
+.section-actions { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+.tag-row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.tab-content { animation:fadeIn .2s ease; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+.highlight-box { background:var(--gold-glow); border:1px solid rgba(201,168,76,.15); border-radius:4px; padding:14px 18px; margin-bottom:20px; font-size:12px; color:var(--text2); line-height:1.6; }
+.inline-edit { display:none; }
+.editable:hover .inline-edit { display:inline; }
+.years-badge { font-size:10px; color:var(--muted); }
+.spinner { display:inline-block; width:16px; height:16px; border:2px solid var(--border); border-top-color:var(--gold); border-radius:50%; animation:spin .7s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+.loading-full { display:flex; align-items:center; justify-content:center; min-height:60vh; gap:12px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+// ─── CONFIG ────────────────────────────────────────────────────────────────
+// Paste your Supabase credentials here after following setup guide above
+const SUPABASE_URL  = 'https://ettkhbelbrdmnevpjnqq.supabase.co';
+const SUPABASE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV0dGtoYmVsYnJkbW5ldnBqbnFxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE4Njc0NzIsImV4cCI6MjA4NzQ0MzQ3Mn0.I6e57dWJlBme21e64LVLXlacJctCIvuFP7sAWDsqfkY';
+const SESSION_KEY   = 'gic_session';
+
+const configured = SUPABASE_URL !== 'YOUR_SUPABASE_URL';
+const db = configured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+// ─── HELPERS ───────────────────────────────────────────────────────────────
+const initials = n => n.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
+const fmtDate  = s => s ? new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '';
+const evtMon   = s => new Date(s).toLocaleDateString('en-US',{month:'short'}).toUpperCase();
+const evtDay   = s => new Date(s).getDate();
+
+function membershipYears(d) {
+  if (!d) return 0;
+  return (Date.now() - new Date(d)) / (1000*60*60*24*365);
+}
+function membershipLabel(d) {
+  const y = membershipYears(d);
+  if (y < 1) return 'New Member';
+  if (y < 2) return '1 year';
+  return `${Math.floor(y)} years`;
+}
+function isNew(d) { return membershipYears(d) < 1; }
+
+// ─── SETUP SCREEN ──────────────────────────────────────────────────────────
+function SetupScreen() {
+  return (
+    <div className="setup-wrap">
+      <div className="setup-box">
+        <div style={{textAlign:'center',marginBottom:28}}>
+          <div style={{fontFamily:'Cormorant Garamond,serif',fontSize:26,fontWeight:300,letterSpacing:'.04em'}}>
+            Gene's <span style={{color:'var(--gold)',fontStyle:'italic'}}>Inner Circle</span>
+          </div>
+          <div style={{fontSize:11,color:'var(--muted)',letterSpacing:'.1em',textTransform:'uppercase',marginTop:6}}>One-time setup required</div>
+        </div>
+
+        <div style={{fontSize:12,color:'var(--text2)',lineHeight:1.7,marginBottom:20}}>
+          This portal uses <strong style={{color:'var(--text)'}}>Supabase</strong> as a free shared database so everyone in the network sees the same data in real time. Setup takes about 5 minutes.
+        </div>
+
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:11,color:'var(--gold)',letterSpacing:'.08em',textTransform:'uppercase',marginBottom:6}}>Step 1 — Create a free account</div>
+          <div style={{fontSize:12,color:'var(--text2)'}}>Go to <a href="https://supabase.com" target="_blank" style={{color:'var(--accent)'}}>supabase.com</a> → New Project. Any name, any region, free tier is fine.</div>
+        </div>
+
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:11,color:'var(--gold)',letterSpacing:'.08em',textTransform:'uppercase',marginBottom:6}}>Step 2 — Run the SQL (in Supabase SQL Editor)</div>
+          <pre className="setup-pre">{`create table members (
+  id uuid default gen_random_uuid() primary key,
+  name text not null, email text unique not null, pin text not null,
+  role text default 'member', bio text, company text,
+  job_title text, linkedin text,
+  joined_date date default current_date,
+  created_at timestamptz default now()
+);
+create table events (
+  id uuid default gen_random_uuid() primary key,
+  title text not null, date date, type text default 'other',
+  location text, description text, status text default 'upcoming',
+  created_at timestamptz default now()
+);
+create table checkins (
+  id uuid default gen_random_uuid() primary key,
+  date date, type text default 'virtual',
+  summary text not null, action_items text,
+  created_at timestamptz default now()
+);
+create table requests (
+  id uuid default gen_random_uuid() primary key,
+  type text not null, message text,
+  member_id uuid, member_name text,
+  status text default 'pending',
+  created_at timestamptz default now()
+);
+alter table members enable row level security;
+alter table events enable row level security;
+alter table checkins enable row level security;
+alter table requests enable row level security;
+create policy "all_members" on members for all using (true) with check (true);
+create policy "all_events" on events for all using (true) with check (true);
+create policy "all_checkins" on checkins for all using (true) with check (true);
+create policy "all_requests" on requests for all using (true) with check (true);`}</pre>
+        </div>
+
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:11,color:'var(--gold)',letterSpacing:'.08em',textTransform:'uppercase',marginBottom:6}}>Step 3 — Add yourself as admin</div>
+          <pre className="setup-pre">{`insert into members (name, email, pin, role) values
+  ('Gianni Ross', 'your@email.com', 'yourpin', 'admin'),
+  ('Jefferson Williams', 'jefferson@email.com', 'jeffpin', 'admin');`}</pre>
+        </div>
+
+        <div style={{marginBottom:24}}>
+          <div style={{fontSize:11,color:'var(--gold)',letterSpacing:'.08em',textTransform:'uppercase',marginBottom:6}}>Step 4 — Paste your credentials in the HTML file</div>
+          <div style={{fontSize:12,color:'var(--text2)'}}>In Supabase: Settings → API. Copy Project URL and anon key. Paste into the <code style={{color:'var(--gold)'}}>SUPABASE_URL</code> and <code style={{color:'var(--gold)'}}>SUPABASE_KEY</code> variables near the top of this file.</div>
+        </div>
+
+        <div style={{fontSize:11,color:'var(--muted)',textAlign:'center'}}>Then re-open the file — you'll see the login screen.</div>
+      </div>
+    </div>
+  );
+}
+
+// ─── LOGIN ──────────────────────────────────────────────────────────────────
+function LoginScreen({ onLogin }) {
+  const [email, setEmail] = React.useState('');
+  const [pin, setPin]     = React.useState('');
+  const [err, setErr]     = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+
+  const submit = async () => {
+    setErr(''); setLoading(true);
+    const { data, error } = await db.from('members').select('*').eq('email', email.trim().toLowerCase()).eq('pin', pin.trim()).single();
+    setLoading(false);
+    if (error || !data) { setErr('Email or PIN not recognized. Contact Gianni or Jefferson.'); return; }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    onLogin(data);
+  };
+
+  return (
+    <div className="login-wrap">
+      <div className="login-box">
+        <div className="login-title">Gene's <span style={{color:'var(--gold)',fontStyle:'italic'}}>Inner Circle</span></div>
+        <div className="login-sub">Member Portal</div>
+        {err && <div className="login-error">{err}</div>}
+        <div className="form-row">
+          <label className="form-label">Email Address</label>
+          <input className="input" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com" onKeyDown={e=>e.key==='Enter'&&submit()} />
+        </div>
+        <div className="form-row">
+          <label className="form-label">Your PIN</label>
+          <input className="input" type="password" value={pin} onChange={e=>setPin(e.target.value)} placeholder="••••" onKeyDown={e=>e.key==='Enter'&&submit()} />
+          <div className="form-hint">Your PIN was provided by Gianni or Jefferson.</div>
+        </div>
+        <button className="btn btn-gold" style={{width:'100%',justifyContent:'center',marginTop:4}} onClick={submit} disabled={loading}>
+          {loading ? <span className="spinner"/> : 'Enter the Circle'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── MAIN APP ───────────────────────────────────────────────────────────────
+function App() {
+  const [user, setUser]         = React.useState(null);
+  const [loading, setLoading]   = React.useState(true);
+  const [tab, setTab]           = React.useState('home');
+  const [members, setMembers]   = React.useState([]);
+  const [events, setEvents]     = React.useState([]);
+  const [checkins, setCheckins] = React.useState([]);
+  const [requests, setRequests] = React.useState([]);
+
+  // restore session
+  React.useEffect(() => {
+    try {
+      const s = localStorage.getItem(SESSION_KEY);
+      if (s) setUser(JSON.parse(s));
+    } catch {}
+    setLoading(false);
+  }, []);
+
+  const fetchAll = React.useCallback(async () => {
+    const [m, e, c, r] = await Promise.all([
+      db.from('members').select('*').order('joined_date'),
+      db.from('events').select('*').order('date'),
+      db.from('checkins').select('*').order('date', {ascending:false}),
+      db.from('requests').select('*').order('created_at', {ascending:false}),
+    ]);
+    if (m.data) setMembers(m.data);
+    if (e.data) setEvents(e.data);
+    if (c.data) setCheckins(c.data);
+    if (r.data) setRequests(r.data);
+  }, []);
+
+  React.useEffect(() => { if (user) fetchAll(); }, [user, fetchAll]);
+
+  if (!configured) return <SetupScreen />;
+  if (loading)     return <div className="loading-full"><span className="spinner"/> Loading…</div>;
+  if (!user)       return <LoginScreen onLogin={u => { setUser(u); }} />;
+
+  const isAdmin = user.role === 'admin';
+  const pendingReqs = requests.filter(r => r.status === 'pending');
+
+  const logout = () => { localStorage.removeItem(SESSION_KEY); setUser(null); };
+
+  const tabs = [
+    { id:'home', label:'Home' },
+    { id:'directory', label:'Directory' },
+    { id:'events', label:'Events' },
+    { id:'checkins', label:'Check-ins' },
+    { id:'connections', label:'Connections' },
+    ...(isAdmin ? [{ id:'requests', label:'Requests', dot: pendingReqs.length > 0 }] : []),
+    ...(isAdmin ? [{ id:'admin', label:'Admin' }] : []),
+  ];
+
+  return (
+    <div className="app">
+      <div className="header">
+        <div className="logo">Gene's <span>Inner Circle</span></div>
+        <div className="header-right">
+          <div className="user-chip">
+            <div className="avatar avatar-sm">{initials(user.name)}</div>
+            <span>{user.name}</span>
+            {isAdmin && <span className="badge badge-gold" style={{fontSize:9,padding:'2px 6px'}}>Admin</span>}
+          </div>
+          <button className="btn btn-ghost" onClick={logout}>Sign out</button>
+        </div>
+      </div>
+
+      <nav className="nav">
+        {tabs.map(t => (
+          <button key={t.id} className={`nav-tab${tab===t.id?' active':''}`} onClick={()=>setTab(t.id)}>
+            {t.label}{t.dot && <span className="req-dot"/>}
+          </button>
+        ))}
+      </nav>
+
+      <div className="main">
+        {tab==='home'        && <HomeTab members={members} events={events} checkins={checkins} isAdmin={isAdmin} />}
+        {tab==='directory'   && <DirectoryTab members={members} user={user} isAdmin={isAdmin} refresh={fetchAll} />}
+        {tab==='events'      && <EventsTab events={events} user={user} isAdmin={isAdmin} refresh={fetchAll} />}
+        {tab==='checkins'    && <CheckInsTab checkins={checkins} user={user} isAdmin={isAdmin} refresh={fetchAll} />}
+        {tab==='connections' && <ConnectionsTab members={members} user={user} />}
+        {tab==='requests'    && isAdmin && <RequestsTab requests={requests} refresh={fetchAll} />}
+        {tab==='admin'       && isAdmin && <AdminTab members={members} refresh={fetchAll} />}
+      </div>
+    </div>
+  );
+}
+
+// ─── HOME ───────────────────────────────────────────────────────────────────
+function HomeTab({ members, events, checkins, isAdmin }) {
+  const upcoming = events.filter(e=>e.status==='upcoming').sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(0,3);
+  const newMs = members.filter(m=>isNew(m.joined_date));
+  const recent = checkins.slice(0,3);
+
+  return (
+    <div className="tab-content">
+      <div style={{marginBottom:32}}>
+        <div style={{fontFamily:'Cormorant Garamond,serif',fontSize:32,fontWeight:300,letterSpacing:'.03em',marginBottom:8}}>
+          Welcome to the Circle
+        </div>
+        <div style={{fontSize:13,color:'var(--text2)',lineHeight:1.8,maxWidth:620}}>
+          This is a space built intentionally — to keep Gene's network connected, growing, and engaged in a way that reflects the values and vision that brought everyone here. Check in on each other, stay informed on events, and use this as a resource to strengthen these professional relationships.
+        </div>
+      </div>
+
+      <div className="stat-row">
+        <div className="stat"><div className="stat-label">Members</div><div className="stat-val">{members.length}</div><div className="stat-sub">in the circle</div></div>
+        <div className="stat"><div className="stat-label">New This Year</div><div className="stat-val" style={{color:'#a89ccf'}}>{newMs.length}</div><div className="stat-sub">recently joined</div></div>
+        <div className="stat"><div className="stat-label">Upcoming Events</div><div className="stat-val">{upcoming.length}</div><div className="stat-sub">scheduled</div></div>
+        <div className="stat"><div className="stat-label">Check-ins Logged</div><div className="stat-val">{checkins.length}</div><div className="stat-sub">touchpoints</div></div>
+      </div>
+
+      <div className="grid-2">
+        <div className="card">
+          <div className="card-header"><div className="card-title">Upcoming Events</div></div>
+          {upcoming.length===0 ? <div className="empty-state">No upcoming events yet</div> : upcoming.map(e=>(
+            <div key={e.id} className="event-row">
+              <div className="event-date-box"><div className="event-month">{evtMon(e.date)}</div><div className="event-day">{evtDay(e.date)}</div></div>
+              <div className="event-info">
+                <div className="event-title">{e.title}</div>
+                <div className="event-meta">{e.location}</div>
+                <div style={{marginTop:5}}><span className="badge badge-gold">{e.type}</span></div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card">
+          <div className="card-header"><div className="card-title">Recent Check-ins</div></div>
+          {recent.length===0 ? <div className="empty-state">No check-ins yet</div> : recent.map(c=>(
+            <div key={c.id} className="tl-item">
+              <div className="tl-dot"/>
+              <div>
+                <div style={{color:'var(--text)',fontSize:12,marginBottom:2}}>{c.summary.length>70?c.summary.slice(0,70)+'…':c.summary}</div>
+                <div style={{color:'var(--muted)',fontSize:11}}>{fmtDate(c.date)} · {c.type}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {newMs.length > 0 && (
+        <div style={{marginTop:24}}>
+          <div className="card-title" style={{marginBottom:16,fontFamily:'Cormorant Garamond,serif',fontSize:18}}>New to the Circle — Say Hello</div>
+          <div className="grid-3">
+            {newMs.map(m=>(
+              <div key={m.id} className="spotlight-card">
+                <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:10}}>
+                  <div className="avatar avatar-md">{initials(m.name)}</div>
+                  <div><div className="member-name">{m.name}</div><div className="member-role">{m.job_title}{m.company?` · ${m.company}`:''}</div></div>
+                </div>
+                <div style={{fontSize:12,color:'var(--text2)',lineHeight:1.6}}>{m.bio||'No bio yet.'}</div>
+                {m.email && <a href={`mailto:${m.email}`} className="contact-link">✉ {m.email}</a>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── DIRECTORY ──────────────────────────────────────────────────────────────
+function DirectoryTab({ members, user, isAdmin, refresh }) {
+  const [search, setSearch]     = React.useState('');
+  const [editing, setEditing]   = React.useState(null);
+
+  const filtered = members.filter(m =>
+    m.name.toLowerCase().includes(search.toLowerCase()) ||
+    (m.company||'').toLowerCase().includes(search.toLowerCase()) ||
+    (m.job_title||'').toLowerCase().includes(search.toLowerCase())
+  );
+
+  const sorted = [
+    ...filtered.filter(m=>isNew(m.joined_date)).sort((a,b)=>new Date(b.joined_date)-new Date(a.joined_date)),
+    ...filtered.filter(m=>!isNew(m.joined_date)).sort((a,b)=>new Date(b.joined_date)-new Date(a.joined_date)),
+  ];
+
+  return (
+    <div className="tab-content">
+      <div className="section-actions">
+        <div>
+          <div className="section-title">Member Directory</div>
+          <div className="section-sub">{members.length} members · all contact info</div>
+        </div>
+        <input className="input" style={{width:220}} placeholder="Search by name, company..." value={search} onChange={e=>setSearch(e.target.value)} />
+      </div>
+
+      <div className="grid-3">
+        {sorted.map(m => (
+          <MemberCard key={m.id} m={m} isAdmin={isAdmin} isSelf={m.id===user.id} onEdit={()=>setEditing(m)} />
+        ))}
+      </div>
+      {sorted.length===0 && <div className="empty-state">No members match your search.</div>}
+
+      {editing && <EditMemberModal m={editing} onClose={()=>setEditing(null)} refresh={refresh} />}
+    </div>
+  );
+}
+
+function MemberCard({ m, isAdmin, isSelf, onEdit }) {
+  const yn = isNew(m.joined_date);
+  return (
+    <div className={`member-card${yn?' new-member':''}`}>
+      {yn && <div className="new-ribbon"><span className="badge badge-purple">New Member</span></div>}
+      <div style={{display:'flex',gap:12,alignItems:'flex-start',marginBottom:10}}>
+        <div className="avatar avatar-lg">{initials(m.name)}</div>
+        <div style={{flex:1,minWidth:0}}>
+          <div className="member-name">{m.name}</div>
+          <div className="member-role">{m.job_title}{m.company?` · ${m.company}`:''}</div>
+          <div className="years-badge" style={{marginTop:3}}>{membershipLabel(m.joined_date)}</div>
+        </div>
+      </div>
+      {m.bio && <div className="member-bio">{m.bio}</div>}
+      <div style={{marginTop:10,display:'flex',flexDirection:'column',gap:3}}>
+        {m.email && <a href={`mailto:${m.email}`} className="contact-link">✉ {m.email}</a>}
+        {m.linkedin && <a href={m.linkedin.startsWith('http')?m.linkedin:'https://'+m.linkedin} target="_blank" className="contact-link">in {m.linkedin.replace(/^https?:\/\/(www\.)?linkedin\.com\//,'')}</a>}
+      </div>
+      {(isAdmin || isSelf) && (
+        <div style={{marginTop:12,paddingTop:10,borderTop:'1px solid var(--border)'}}>
+          <button className="btn btn-outline btn-sm" onClick={onEdit}>Edit Profile</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── EVENTS ─────────────────────────────────────────────────────────────────
+function EventsTab({ events, user, isAdmin, refresh }) {
+  const [showAdd, setShowAdd]       = React.useState(false);
+  const [editing, setEditing]       = React.useState(null);
+  const [showRequest, setShowRequest] = React.useState(false);
+
+  const upcoming = events.filter(e=>e.status==='upcoming').sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const past     = events.filter(e=>e.status==='past').sort((a,b)=>new Date(b.date)-new Date(a.date));
+
+  const typeColor = t => t==='dinner'?'gold':t==='social'?'green':'blue';
+
+  const EC = ({e}) => (
+    <div className="event-row">
+      <div className="event-date-box"><div className="event-month">{evtMon(e.date)}</div><div className="event-day">{evtDay(e.date)}</div></div>
+      <div className="event-info" style={{flex:1}}>
+        <div className="event-title">{e.title}</div>
+        <div className="event-meta">{e.location}</div>
+        {e.description && <div style={{fontSize:11,color:'var(--text2)',marginTop:4,lineHeight:1.5}}>{e.description}</div>}
+        <div style={{marginTop:6}}><span className={`badge badge-${typeColor(e.type)}`}>{e.type}</span></div>
+      </div>
+      {isAdmin && (
+        <div style={{display:'flex',gap:6}}>
+          <button className="btn btn-ghost btn-sm" onClick={()=>setEditing(e)}>Edit</button>
+          <button className="btn btn-ghost btn-sm btn-danger" onClick={async()=>{ await db.from('events').delete().eq('id',e.id); refresh(); }}>Del</button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="tab-content">
+      <div className="section-actions">
+        <div>
+          <div className="section-title">Events</div>
+          <div className="section-sub">Gatherings, dinners, and get-togethers</div>
+        </div>
+        <div style={{display:'flex',gap:8}}>
+          {!isAdmin && <button className="btn btn-outline" onClick={()=>setShowRequest(true)}>Request an Event</button>}
+          {isAdmin  && <button className="btn btn-gold" onClick={()=>setShowAdd(true)}>+ Add Event</button>}
+        </div>
+      </div>
+
+      {!isAdmin && (
+        <div className="highlight-box">
+          Have an idea for a gathering? Hit "Request an Event" and Gianni or Jefferson will follow up with you.
+        </div>
+      )}
+
+      <div className="grid-2">
+        <div className="card">
+          <div className="card-header"><div className="card-title">Upcoming</div><span className="badge badge-gold">{upcoming.length}</span></div>
+          {upcoming.length===0?<div className="empty-state">Nothing scheduled yet</div>:upcoming.map(e=><EC key={e.id} e={e}/>)}
+        </div>
+        <div className="card">
+          <div className="card-header"><div className="card-title">Past Events</div><span className="badge badge-muted">{past.length}</span></div>
+          {past.length===0?<div className="empty-state">No history yet</div>:past.map(e=><EC key={e.id} e={e}/>)}
+        </div>
+      </div>
+
+      {showAdd     && <EventModal onClose={()=>setShowAdd(false)} refresh={refresh} />}
+      {editing     && <EventModal event={editing} onClose={()=>setEditing(null)} refresh={refresh} />}
+      {showRequest && <RequestModal type="event" user={user} onClose={()=>setShowRequest(false)} />}
+    </div>
+  );
+}
+
+// ─── CHECK-INS ──────────────────────────────────────────────────────────────
+function CheckInsTab({ checkins, user, isAdmin, refresh }) {
+  const [showAdd, setShowAdd]       = React.useState(false);
+  const [editing, setEditing]       = React.useState(null);
+  const [showRequest, setShowRequest] = React.useState(false);
+
+  return (
+    <div className="tab-content">
+      <div className="section-actions">
+        <div>
+          <div className="section-title">Check-ins</div>
+          <div className="section-sub">Staying connected as a group</div>
+        </div>
+        <div style={{display:'flex',gap:8}}>
+          {!isAdmin && <button className="btn btn-outline" onClick={()=>setShowRequest(true)}>Request to Join</button>}
+          {isAdmin  && <button className="btn btn-gold" onClick={()=>setShowAdd(true)}>+ Log Check-in</button>}
+        </div>
+      </div>
+
+      <div className="highlight-box">
+        <strong style={{color:'var(--text)'}}>What's a check-in?</strong><br/>
+        A check-in is a low-pressure, flexible touchpoint for the group — a Zoom call, a coffee, a dinner, whatever works for who's available. There's no rigid agenda. The goal is simply to stay in each other's orbit, share what's going on professionally, and keep this network alive. If you'd like to be included in the next one, just request it below.
+      </div>
+
+      {checkins.length===0 && <div className="empty-state">No check-ins logged yet. The first one is coming.</div>}
+      {checkins.map(c=>(
+        <div key={c.id} className="checkin-item">
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:8,flexWrap:'wrap',gap:8}}>
+            <div style={{display:'flex',gap:8,alignItems:'center'}}>
+              <span className={`badge badge-${c.type==='in-person'?'gold':c.type==='virtual'?'blue':'green'}`}>{c.type}</span>
+              <span style={{color:'var(--muted)',fontSize:11}}>{fmtDate(c.date)}</span>
+            </div>
+            {isAdmin && (
+              <div style={{display:'flex',gap:6}}>
+                <button className="btn btn-ghost btn-sm" onClick={()=>setEditing(c)}>Edit</button>
+                <button className="btn btn-ghost btn-sm btn-danger" onClick={async()=>{ await db.from('checkins').delete().eq('id',c.id); refresh(); }}>Del</button>
+              </div>
+            )}
+          </div>
+          <div style={{color:'var(--text)',fontSize:12,lineHeight:1.6,marginBottom:c.action_items?8:0}}>{c.summary}</div>
+          {c.action_items && <div style={{color:'var(--gold)',fontSize:11}}>→ {c.action_items}</div>}
+        </div>
+      ))}
+
+      {showAdd     && <CheckinModal onClose={()=>setShowAdd(false)} refresh={refresh} />}
+      {editing     && <CheckinModal checkin={editing} onClose={()=>setEditing(null)} refresh={refresh} />}
+      {showRequest && <RequestModal type="checkin" user={user} onClose={()=>setShowRequest(false)} />}
+    </div>
+  );
+}
+
+// ─── CONNECTIONS ────────────────────────────────────────────────────────────
+function ConnectionsTab({ members, user }) {
+  const newMs = members.filter(m => isNew(m.joined_date) && m.id !== user.id);
+  const others = members.filter(m => !isNew(m.joined_date) && m.id !== user.id);
+
+  return (
+    <div className="tab-content">
+      <div style={{marginBottom:28}}>
+        <div className="section-title">Connections</div>
+        <div style={{fontSize:13,color:'var(--text2)',lineHeight:1.7,maxWidth:600,marginTop:8}}>
+          One of the best parts of this network is who's in it. There's no pressure to connect with everyone — but if someone catches your eye, reach out. New members are spotlighted here in their first year.
+        </div>
+      </div>
+
+      {newMs.length > 0 && (
+        <>
+          <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:16}}>
+            <div style={{fontFamily:'Cormorant Garamond,serif',fontSize:20,fontWeight:300}}>New to the Circle</div>
+            <span className="badge badge-purple">{newMs.length} new</span>
+          </div>
+          <div className="grid-3" style={{marginBottom:36}}>
+            {newMs.map(m=>(
+              <div key={m.id} className="spotlight-card">
+                <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:12}}>
+                  <div className="avatar avatar-lg">{initials(m.name)}</div>
+                  <div>
+                    <div className="member-name" style={{fontSize:14}}>{m.name}</div>
+                    <div className="member-role">{m.job_title}{m.company?` · ${m.company}`:''}</div>
+                    <div style={{marginTop:4}}><span className="badge badge-purple">New Member</span></div>
+                  </div>
+                </div>
+                <div style={{fontSize:12,color:'var(--text2)',lineHeight:1.7,marginBottom:10}}>{m.bio||'Ask them about themselves — that\'s the best way to start.'}</div>
+                <div style={{display:'flex',flexDirection:'column',gap:4}}>
+                  {m.email && <a href={`mailto:${m.email}`} className="contact-link">✉ Say hello → {m.email}</a>}
+                  {m.linkedin && <a href={m.linkedin.startsWith('http')?m.linkedin:'https://'+m.linkedin} target="_blank" className="contact-link">in Connect on LinkedIn</a>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <hr className="divider" />
+        </>
+      )}
+
+      {others.length > 0 && (
+        <>
+          <div style={{fontFamily:'Cormorant Garamond,serif',fontSize:20,fontWeight:300,marginBottom:16}}>The Network</div>
+          <div className="grid-3">
+            {others.map(m=>(
+              <div key={m.id} style={{background:'var(--surface)',border:'1px solid var(--border)',borderRadius:6,padding:18}}>
+                <div style={{display:'flex',gap:10,alignItems:'center',marginBottom:8}}>
+                  <div className="avatar avatar-md">{initials(m.name)}</div>
+                  <div>
+                    <div className="member-name">{m.name}</div>
+                    <div className="member-role">{m.job_title}{m.company?` · ${m.company}`:''}</div>
+                    <div className="years-badge" style={{marginTop:2}}>{membershipLabel(m.joined_date)}</div>
+                  </div>
+                </div>
+                {m.bio && <div style={{fontSize:11,color:'var(--text2)',lineHeight:1.5,marginBottom:8}}>{m.bio.length>100?m.bio.slice(0,100)+'…':m.bio}</div>}
+                {m.email && <a href={`mailto:${m.email}`} className="contact-link" style={{fontSize:11}}>✉ {m.email}</a>}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {members.length <= 1 && <div className="empty-state">More members coming soon.</div>}
+    </div>
+  );
+}
+
+// ─── REQUESTS (admin) ───────────────────────────────────────────────────────
+function RequestsTab({ requests, refresh }) {
+  const pending  = requests.filter(r=>r.status==='pending');
+  const resolved = requests.filter(r=>r.status!=='pending');
+
+  const act = async (id, status) => {
+    await db.from('requests').update({status}).eq('id',id);
+    refresh();
+  };
+
+  const Card = ({r}) => (
+    <div className="req-card">
+      <div style={{flex:1}}>
+        <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:6,flexWrap:'wrap'}}>
+          <span className={`badge badge-${r.type==='checkin'?'blue':'gold'}`}>{r.type}</span>
+          <span style={{color:'var(--text)',fontSize:12}}>{r.member_name}</span>
+          <span style={{color:'var(--muted)',fontSize:11,marginLeft:'auto'}}>{fmtDate(r.created_at)}</span>
+        </div>
+        {r.message && <div style={{color:'var(--text2)',fontSize:12,lineHeight:1.6}}>{r.message}</div>}
+        <div style={{marginTop:8}}><span className={`badge badge-${r.status==='pending'?'gold':r.status==='approved'?'green':'muted'}`}>{r.status}</span></div>
+      </div>
+      {r.status==='pending' && (
+        <div style={{display:'flex',flexDirection:'column',gap:6}}>
+          <button className="btn btn-green btn-sm" style={{background:'rgba(74,140,111,.15)',color:'var(--green)',border:'1px solid rgba(74,140,111,.3)',borderRadius:3,padding:'5px 10px',fontSize:10,cursor:'pointer',fontFamily:'DM Mono,monospace',textTransform:'uppercase',letterSpacing:'.06em'}} onClick={()=>act(r.id,'approved')}>Approve</button>
+          <button className="btn btn-outline btn-sm" onClick={()=>act(r.id,'declined')}>Decline</button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="tab-content">
+      <div className="section-title" style={{marginBottom:6}}>Member Requests</div>
+      <div className="section-sub" style={{marginBottom:24}}>{pending.length} pending</div>
+
+      {pending.length===0 && <div style={{color:'var(--muted)',fontSize:12,marginBottom:24}}>No pending requests.</div>}
+      {pending.map(r=><Card key={r.id} r={r}/>)}
+
+      {resolved.length > 0 && (
+        <>
+          <div style={{fontFamily:'Cormorant Garamond,serif',fontSize:17,marginTop:28,marginBottom:12}}>Resolved</div>
+          {resolved.map(r=><Card key={r.id} r={r}/>)}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── ADMIN MEMBER MANAGEMENT ─────────────────────────────────────────────────
+function AdminTab({ members, refresh }) {
+  const [showAdd, setShowAdd] = React.useState(false);
+  const [editing, setEditing] = React.useState(null);
+
+  const del = async (id) => {
+    if (!confirm('Remove this member?')) return;
+    await db.from('members').delete().eq('id', id);
+    refresh();
+  };
+
+  return (
+    <div className="tab-content">
+      <div className="section-actions">
+        <div>
+          <div className="section-title">Member Management</div>
+          <div className="section-sub">Add members, assign PINs, edit profiles</div>
+        </div>
+        <button className="btn btn-gold" onClick={()=>setShowAdd(true)}>+ Add Member</button>
+      </div>
+
+      <div className="card">
+        {members.map(m => (
+          <div key={m.id} style={{display:'flex',alignItems:'center',gap:12,padding:'12px 0',borderBottom:'1px solid rgba(37,42,54,.6)'}}>
+            <div className="avatar avatar-sm">{initials(m.name)}</div>
+            <div style={{flex:1}}>
+              <div style={{color:'var(--text)',fontSize:13}}>{m.name}</div>
+              <div style={{color:'var(--muted)',fontSize:11}}>{m.email} · PIN: <span style={{color:'var(--gold)'}}>{m.pin}</span> · Joined {fmtDate(m.joined_date)}</div>
+            </div>
+            <div style={{display:'flex',gap:6,alignItems:'center'}}>
+              <span className={`badge badge-${m.role==='admin'?'gold':'muted'}`}>{m.role}</span>
+              <span className={`badge badge-${isNew(m.joined_date)?'purple':'muted'}`}>{membershipLabel(m.joined_date)}</span>
+              <button className="btn btn-outline btn-sm" onClick={()=>setEditing(m)}>Edit</button>
+              <button className="btn btn-danger btn-sm" onClick={()=>del(m.id)}>Remove</button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {showAdd   && <EditMemberModal onClose={()=>setShowAdd(false)} refresh={refresh} isAdd />}
+      {editing   && <EditMemberModal m={editing} onClose={()=>setEditing(null)} refresh={refresh} />}
+    </div>
+  );
+}
+
+// ─── MODALS ──────────────────────────────────────────────────────────────────
+function EditMemberModal({ m, onClose, refresh, isAdd }) {
+  const blank = {name:'',email:'',pin:'',role:'member',bio:'',company:'',job_title:'',linkedin:'',joined_date:new Date().toISOString().split('T')[0]};
+  const [form, setForm] = React.useState(m ? {...m} : blank);
+  const [saving, setSaving] = React.useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    if (isAdd || !m) {
+      await db.from('members').insert({...form});
+    } else {
+      await db.from('members').update({...form}).eq('id', m.id);
+    }
+    setSaving(false);
+    refresh(); onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e=>e.stopPropagation()}>
+        <div className="modal-title">{isAdd?'Add New Member':'Edit Member'}</div>
+        <div className="form-grid-2">
+          <div className="form-row"><label className="form-label">Full Name *</label><input className="input" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">Email *</label><input className="input" type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">PIN *</label><input className="input" value={form.pin} onChange={e=>setForm({...form,pin:e.target.value})} placeholder="e.g. circle24" /><div className="form-hint">Share this PIN with the member privately.</div></div>
+          <div className="form-row"><label className="form-label">Role</label><select className="select" value={form.role} onChange={e=>setForm({...form,role:e.target.value})}><option value="member">Member</option><option value="admin">Admin</option></select></div>
+          <div className="form-row"><label className="form-label">Job Title</label><input className="input" value={form.job_title||''} onChange={e=>setForm({...form,job_title:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">Company</label><input className="input" value={form.company||''} onChange={e=>setForm({...form,company:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">LinkedIn URL</label><input className="input" value={form.linkedin||''} onChange={e=>setForm({...form,linkedin:e.target.value})} placeholder="linkedin.com/in/..." /></div>
+          <div className="form-row"><label className="form-label">Join Date</label><input className="input" type="date" value={form.joined_date||''} onChange={e=>setForm({...form,joined_date:e.target.value})} /></div>
+        </div>
+        <div className="form-row"><label className="form-label">Bio / About</label><textarea className="textarea" value={form.bio||''} onChange={e=>setForm({...form,bio:e.target.value})} placeholder="What they do, how they know Gene, what makes them interesting..." /></div>
+        <div className="modal-actions">
+          <button className="btn btn-outline" onClick={onClose}>Cancel</button>
+          <button className="btn btn-gold" onClick={save} disabled={saving}>{saving?<span className="spinner"/>:'Save'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EventModal({ event, onClose, refresh }) {
+  const blank = {title:'',date:'',type:'dinner',location:'',description:'',status:'upcoming'};
+  const [form, setForm] = React.useState(event?{...event}:blank);
+  const [saving, setSaving] = React.useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    if (event) { await db.from('events').update({...form}).eq('id',event.id); }
+    else        { await db.from('events').insert({...form}); }
+    setSaving(false); refresh(); onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e=>e.stopPropagation()}>
+        <div className="modal-title">{event?'Edit Event':'Add Event'}</div>
+        <div className="form-row"><label className="form-label">Title *</label><input className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})} /></div>
+        <div className="form-grid-2">
+          <div className="form-row"><label className="form-label">Date</label><input className="input" type="date" value={form.date||''} onChange={e=>setForm({...form,date:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">Type</label><select className="select" value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option value="dinner">Dinner</option><option value="social">Social</option><option value="1on1">1-on-1</option><option value="virtual">Virtual</option><option value="other">Other</option></select></div>
+          <div className="form-row"><label className="form-label">Location</label><input className="input" value={form.location||''} onChange={e=>setForm({...form,location:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">Status</label><select className="select" value={form.status} onChange={e=>setForm({...form,status:e.target.value})}><option value="upcoming">Upcoming</option><option value="past">Past</option></select></div>
+        </div>
+        <div className="form-row"><label className="form-label">Description</label><textarea className="textarea" value={form.description||''} onChange={e=>setForm({...form,description:e.target.value})} /></div>
+        <div className="modal-actions"><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-gold" onClick={save} disabled={saving}>{saving?<span className="spinner"/>:'Save'}</button></div>
+      </div>
+    </div>
+  );
+}
+
+function CheckinModal({ checkin, onClose, refresh }) {
+  const blank = {date:'',type:'virtual',summary:'',action_items:''};
+  const [form, setForm] = React.useState(checkin?{...checkin}:blank);
+  const [saving, setSaving] = React.useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    if (checkin) { await db.from('checkins').update({...form}).eq('id',checkin.id); }
+    else          { await db.from('checkins').insert({...form}); }
+    setSaving(false); refresh(); onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e=>e.stopPropagation()}>
+        <div className="modal-title">{checkin?'Edit Check-in':'Log Check-in'}</div>
+        <div className="form-grid-2">
+          <div className="form-row"><label className="form-label">Date</label><input className="input" type="date" value={form.date||''} onChange={e=>setForm({...form,date:e.target.value})} /></div>
+          <div className="form-row"><label className="form-label">Format</label><select className="select" value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option value="virtual">Virtual</option><option value="in-person">In Person</option><option value="hybrid">Hybrid</option></select></div>
+        </div>
+        <div className="form-row"><label className="form-label">Summary *</label><textarea className="textarea" value={form.summary} onChange={e=>setForm({...form,summary:e.target.value})} placeholder="What was the tone, who was involved, what came up..." /></div>
+        <div className="form-row"><label className="form-label">Action Items / Follow-ups</label><input className="input" value={form.action_items||''} onChange={e=>setForm({...form,action_items:e.target.value})} /></div>
+        <div className="modal-actions"><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-gold" onClick={save} disabled={saving}>{saving?<span className="spinner"/>:'Save'}</button></div>
+      </div>
+    </div>
+  );
+}
+
+function RequestModal({ type, user, onClose }) {
+  const [msg, setMsg]     = React.useState('');
+  const [sent, setSent]   = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+
+  const send = async () => {
+    setSaving(true);
+    await db.from('requests').insert({ type, message:msg, member_id:user.id, member_name:user.name, status:'pending' });
+    setSaving(false); setSent(true);
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e=>e.stopPropagation()}>
+        <div className="modal-title">{type==='checkin'?'Request to Join a Check-in':'Propose an Event'}</div>
+        {sent ? (
+          <div style={{textAlign:'center',padding:'20px 0'}}>
+            <div style={{fontSize:28,marginBottom:10}}>✓</div>
+            <div style={{color:'var(--text)',marginBottom:6}}>Request sent</div>
+            <div style={{color:'var(--muted)',fontSize:12}}>Gianni or Jefferson will follow up with you directly.</div>
+            <button className="btn btn-outline" style={{marginTop:20}} onClick={onClose}>Close</button>
+          </div>
+        ) : (
+          <>
+            <div style={{color:'var(--text2)',fontSize:12,lineHeight:1.7,marginBottom:20}}>
+              {type==='checkin'
+                ? 'Let us know you\'re interested in joining the next check-in. There\'s no commitment — we\'ll reach out when one is being scheduled and find a time that works for you.'
+                : 'Have an idea for a gathering, dinner, or meetup? Share it below and we\'ll see if it\'s a fit for the group.'}
+            </div>
+            <div className="form-row">
+              <label className="form-label">{type==='checkin'?'Anything you\'d like to add (optional)':'Your idea'}</label>
+              <textarea className="textarea" value={msg} onChange={e=>setMsg(e.target.value)} placeholder={type==='checkin'?'Availability, format preference, etc...':'What kind of event, when, where...'} />
+            </div>
+            <div className="modal-actions">
+              <button className="btn btn-outline" onClick={onClose}>Cancel</button>
+              <button className="btn btn-gold" onClick={send} disabled={saving}>{saving?<span className="spinner"/>:'Send Request'}</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── RENDER ──────────────────────────────────────────────────────────────────
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
